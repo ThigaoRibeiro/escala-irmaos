@@ -1,12 +1,17 @@
 name: Verificar token do Supabase
 
-# Alarme automático: toda segunda-feira (08:00 de Brasília) confere se o token
+# Alarme automático: toda segunda-feira (a partir das 08:17 de Brasília) confere se o token
 # do Supabase guardado no GitHub ainda funciona e se não está perto de vencer.
 # Se algo estiver errado, o job FALHA e o GitHub manda e-mail para o dono.
 # Também pode ser rodado à mão: aba Actions > este workflow > Run workflow.
+#
+# O GitHub pausa agendamentos de repositório público após 60 dias sem atividade.
+# O job "manter-ativo" reativa este workflow toda semana para evitar essa pausa.
+# Detalhes e limites: docs/CREDENCIAIS.md, seção 2.
 on:
   schedule:
-    - cron: '0 11 * * 1'
+    # Minuto 17: o GitHub atrasa mais os agendamentos do início da hora.
+    - cron: '17 11 * * 1'
   workflow_dispatch:
   # Autoteste: roda também quando ESTE arquivo é alterado em um Pull Request.
   pull_request:
@@ -64,3 +69,22 @@ jobs:
             echo "::error title=Token perto de vencer::Faltam ${dias} dia(s). Siga docs/CREDENCIAIS.md, seção 'Renovar o token'."
             exit 1
           fi
+
+  # Job separado de propósito: roda mesmo quando a conferência do token falha,
+  # e só ele recebe a permissão de escrita em Actions (nunca em PR).
+  manter-ativo:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Reativar este workflow (evita a pausa por 60 dias sem atividade)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          base="repos/${GITHUB_REPOSITORY}/actions/workflows/verificar-token.yml"
+          gh api --method PUT "${base}/enable"
+          estado=$(gh api "${base}" --jq .state)
+          echo "Estado do alarme: ${estado}"
+          [ "${estado}" = "active" ]
